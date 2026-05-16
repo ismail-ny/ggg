@@ -54,11 +54,18 @@
         :class="{ 'drag-over': dragOverColumnId === statut.id }"
         @dragover.prevent="onDragOver(statut.id)"
         @dragleave="onDragLeave"
-        @drop="onDrop(statut.id)"
+        @drop="handleDrop(statut)"
       >
         <!-- En-tête de la colonne -->
-        <div class="column-header">
+        <div
+          class="column-header"
+          :draggable="authStore.isAdmin ? 'true' : 'false'"
+          @dragstart="onColumnDragStart(statut, $event)"
+          @dragend="onColumnDragEnd"
+          :style="authStore.isAdmin ? 'cursor: grab' : ''"
+        >
           <div class="column-header-left">
+            <span v-if="authStore.isAdmin" class="column-drag-handle" title="Glisser pour réorganiser">⠿</span>
             <h3 class="column-title">{{ statut.titre }}</h3>
             <!-- Badge avec le nombre de tâches -->
             <span class="column-count">{{ statut.taches.length }}</span>
@@ -84,17 +91,37 @@
             <!-- Corps de la carte -->
             <div class="task-card-body">
               <div v-if="tache.label" class="task-label-band" :style="{ backgroundColor: tache.label }"></div>
+              <!-- Badge priorité -->
+              <div v-if="tache.priorite" :class="['priority-badge', 'priority-' + tache.priorite]">
+                {{ priorityIcon(tache.priorite) }} {{ priorityLabel(tache.priorite) }}
+              </div>
               <p class="task-title">{{ tache.titre }}</p>
               <p v-if="tache.description" class="task-desc">{{ tache.description }}</p>
 
-              <!-- Barre de progression des sous-tâches -->
-              <div v-if="tache.sous_taches && tache.sous_taches.length > 0" class="checklist-progress">
-                <div class="checklist-progress-bar">
-                  <div class="checklist-progress-fill" :style="{ width: getChecklistProgress(tache.sous_taches) + '%' }"></div>
+              <!-- Sous-tâches cliquables inline -->
+              <div v-if="tache.sous_taches && tache.sous_taches.length > 0" class="checklist-inline-section">
+                <div class="checklist-progress">
+                  <div class="checklist-progress-bar">
+                    <div class="checklist-progress-fill" :style="{ width: getChecklistProgress(tache.sous_taches) + '%' }"></div>
+                  </div>
+                  <span class="checklist-progress-label">
+                    ✓ {{ tache.sous_taches.filter(s => s.fait).length }}/{{ tache.sous_taches.length }}
+                  </span>
                 </div>
-                <span class="checklist-progress-label">
-                  ✓ {{ tache.sous_taches.filter(s => s.fait).length }}/{{ tache.sous_taches.length }}
-                </span>
+                <div class="checklist-items-inline">
+                  <div
+                    v-for="(item, idx) in tache.sous_taches.slice(0, 3)"
+                    :key="idx"
+                    class="checklist-item-inline"
+                    @click.stop="toggleSubtask(tache, idx)"
+                  >
+                    <span :class="['checklist-inline-cb', item.fait ? 'checked' : '']">{{ item.fait ? '☑' : '☐' }}</span>
+                    <span :class="['checklist-inline-text', item.fait ? 'done' : '']">{{ item.titre }}</span>
+                  </div>
+                  <div v-if="tache.sous_taches.length > 3" class="checklist-more">
+                    +{{ tache.sous_taches.length - 3 }} autre{{ tache.sous_taches.length - 3 > 1 ? 's' : '' }}
+                  </div>
+                </div>
               </div>
 
               <!-- Affichage de la note d'avancement -->
@@ -181,6 +208,15 @@
               <input v-model="newTask.date_limite" type="date" class="form-input" />
             </div>
           </div>
+          <div class="form-group">
+            <label class="form-label">⚡ Priorité</label>
+            <select v-model="newTask.priorite" class="form-input">
+              <option :value="null">— Aucune —</option>
+              <option value="haute">🔴 Haute</option>
+              <option value="moyenne">🟡 Moyenne</option>
+              <option value="faible">🟢 Faible</option>
+            </select>
+          </div>
           <!-- Sélecteur de membre assigné (admin seulement) -->
           <div v-if="authStore.isAdmin && members.length > 0" class="form-group">
             <label class="form-label">👤 Assigner à</label>
@@ -256,6 +292,15 @@
               <label class="form-label">⏳ Date limite</label>
               <input v-model="editTask.date_limite" type="date" class="form-input" />
             </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">⚡ Priorité</label>
+            <select v-model="editTask.priorite" class="form-input">
+              <option :value="null">— Aucune —</option>
+              <option value="haute">🔴 Haute</option>
+              <option value="moyenne">🟡 Moyenne</option>
+              <option value="faible">🟢 Faible</option>
+            </select>
           </div>
           <!-- Sélecteur de membre assigné (admin seulement) -->
           <div v-if="authStore.isAdmin && members.length > 0" class="form-group">
@@ -471,14 +516,11 @@ function showToastMsg(message, type = 'success') {
 }
 
 // ── État Drag & Drop ─────────────────────────────────────────────────
-/** La tâche en cours de déplacement */
 const draggedTask = ref(null)
-/** L'ID de la colonne de départ */
 const dragSourceStatutId = ref(null)
-/** L'ID de la colonne survolée (pour le style visuel) */
 const dragOverColumnId = ref(null)
-/** Notification temporaire après un déplacement */
 const showToast = ref(false)
+const draggedColumn = ref(null)
 
 // ── État des modals ──────────────────────────────────────────────────
 const showAddTaskModal        = ref(false)
@@ -493,8 +535,8 @@ const targetStatut   = ref(null)
 const taskToDelete   = ref(null)
 const columnToDelete = ref(null)
 
-const newTask        = reactive({ titre: '', description: '', assignee_id: null, label: '#4f46e5', date_limite: '', sous_taches: [] })
-const editTask       = reactive({ id: null, titre: '', description: '', assignee_id: null, label: '#4f46e5', date_limite: '', assignee_nom: '', note_avancement: '', sous_taches: [] })
+const newTask        = reactive({ titre: '', description: '', assignee_id: null, label: '#4f46e5', date_limite: '', sous_taches: [], priorite: null })
+const editTask       = reactive({ id: null, titre: '', description: '', assignee_id: null, label: '#4f46e5', date_limite: '', assignee_nom: '', note_avancement: '', sous_taches: [], priorite: null })
 const editAvancement = reactive({ id: null, texte: '' })
 const newColumnTitle = ref('')
 const editColumn     = reactive({ id: null, titre: '' })
@@ -606,6 +648,61 @@ function onDragEnd() {
   dragOverColumnId.value   = null
 }
 
+// ── Drag & Drop COLONNES ────────────────────────────────────────────
+
+function onColumnDragStart(statut, event) {
+  draggedColumn.value = statut
+  event.stopPropagation()
+  event.dataTransfer.effectAllowed = 'move'
+}
+
+function onColumnDragEnd() {
+  draggedColumn.value = null
+  dragOverColumnId.value = null
+}
+
+async function handleDrop(targetStatut) {
+  if (draggedColumn.value) {
+    await onColumnDrop(targetStatut)
+  } else {
+    await onDrop(targetStatut.id)
+  }
+}
+
+async function onColumnDrop(targetStatut) {
+  dragOverColumnId.value = null
+  if (!draggedColumn.value || draggedColumn.value.id === targetStatut.id) {
+    draggedColumn.value = null
+    return
+  }
+
+  const sourceStatut = draggedColumn.value
+  draggedColumn.value = null
+
+  const statuts = project.value.statuts
+  const sourceIdx = statuts.findIndex(s => s.id === sourceStatut.id)
+  const targetIdx = statuts.findIndex(s => s.id === targetStatut.id)
+
+  // Mise à jour optimiste : échanger les positions dans le tableau
+  const sourcePos = sourceStatut.position
+  const targetPos = targetStatut.position
+  statuts.splice(sourceIdx, 1)
+  statuts.splice(targetIdx, 0, sourceStatut)
+  sourceStatut.position = targetPos
+  targetStatut.position = sourcePos
+
+  try {
+    await Promise.all([
+      api.put(`/statuts/${sourceStatut.id}`, { position: targetPos }),
+      api.put(`/statuts/${targetStatut.id}`, { position: sourcePos })
+    ])
+    showToastMsg('✅ Colonnes réorganisées !')
+  } catch (error) {
+    await fetchProject()
+    showToastMsg('❌ Erreur lors de la réorganisation.', 'error')
+  }
+}
+
 /**
  * DROP — L'utilisateur dépose la carte dans une colonne.
  * C'est ICI que la requête API est envoyée silencieusement.
@@ -680,6 +777,31 @@ async function onDrop(targetStatutId) {
 
 // ── Méthodes : Tâches ────────────────────────────────────────────────
 
+// ── Sous-tâches cliquables ─────────────────────────────────────────
+
+async function toggleSubtask(tache, idx) {
+  const updatedSousTaches = JSON.parse(JSON.stringify(tache.sous_taches))
+  updatedSousTaches[idx].fait = !updatedSousTaches[idx].fait
+  // Mise à jour optimiste
+  tache.sous_taches[idx].fait = updatedSousTaches[idx].fait
+  try {
+    await api.put(`/taches/${tache.id}`, { sous_taches: updatedSousTaches })
+  } catch (error) {
+    // Rollback
+    tache.sous_taches[idx].fait = !updatedSousTaches[idx].fait
+    showToastMsg('❌ Erreur lors de la mise à jour', 'error')
+  }
+}
+
+// ── Utilitaires priorité ───────────────────────────────────────────
+
+function priorityLabel(p) {
+  return { haute: 'Haute', moyenne: 'Moyenne', faible: 'Faible' }[p] || ''
+}
+function priorityIcon(p) {
+  return { haute: '🔴', moyenne: '🟡', faible: '🟢' }[p] || ''
+}
+
 /** Ouvre le modal d'ajout de tâche pour un statut donné */
 function openAddTask(statut) {
   targetStatut.value     = statut
@@ -689,6 +811,7 @@ function openAddTask(statut) {
   newTask.label          = '#4f46e5'
   newTask.date_limite    = ''
   newTask.sous_taches    = []
+  newTask.priorite       = null
   showAddTaskModal.value = true
 }
 
@@ -703,7 +826,8 @@ async function createTask() {
       assignee_id: newTask.assignee_id || null,
       label:       newTask.label,
       date_limite: newTask.date_limite || null,
-      sous_taches: newTask.sous_taches.filter(s => s.titre.trim())
+      sous_taches: newTask.sous_taches.filter(s => s.titre.trim()),
+      priorite:    newTask.priorite || null
     })
     // Trouver l'assigné dans la liste locale
     const assignee = newTask.assignee_id
@@ -720,6 +844,7 @@ async function createTask() {
       label:         newTask.label,
       date_limite:   newTask.date_limite || null,
       sous_taches:   newTask.sous_taches.filter(s => s.titre.trim()),
+      priorite:      newTask.priorite || null,
       assignee:      assignee ? { id: assignee.id, nom: assignee.nom } : null
     })
     showAddTaskModal.value = false
@@ -741,6 +866,7 @@ function openEditTask(tache, statut) {
   editTask.label       = tache.label || '#4f46e5'
   editTask.date_limite = tache.date_limite ? tache.date_limite.split(' ')[0] : ''
   editTask.sous_taches = tache.sous_taches ? JSON.parse(JSON.stringify(tache.sous_taches)) : []
+  editTask.priorite    = tache.priorite || null
   targetStatut.value   = statut
   showEditTaskModal.value = true
 }
@@ -755,7 +881,8 @@ async function updateTask() {
       assignee_id: editTask.assignee_id !== undefined ? editTask.assignee_id : null,
       label:       editTask.label,
       date_limite: editTask.date_limite || null,
-      sous_taches: editTask.sous_taches.filter(s => s.titre.trim())
+      sous_taches: editTask.sous_taches.filter(s => s.titre.trim()),
+      priorite:    editTask.priorite || null
     })
     const assignee = editTask.assignee_id
       ? members.value.find(m => m.id === editTask.assignee_id)
@@ -769,6 +896,7 @@ async function updateTask() {
       tache.date_limite = editTask.date_limite || null
       tache.assignee    = assignee ? { id: assignee.id, nom: assignee.nom } : null
       tache.sous_taches = editTask.sous_taches.filter(s => s.titre.trim())
+      tache.priorite    = editTask.priorite || null
     }
     showEditTaskModal.value = false
     showToastMsg('✅ Tâche mise à jour !')
@@ -1616,6 +1744,79 @@ function getChecklistProgress(sousTaches) {
   border-color: rgba(248, 113, 113, 0.5);
   color: #f87171;
 }
+
+/* ── Badge de priorité ──────────────────────────────────────────── */
+.priority-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  margin-bottom: 5px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.priority-haute   { background: rgba(239,68,68,0.18); color: #f87171; border: 1px solid rgba(239,68,68,0.35); }
+.priority-moyenne { background: rgba(245,158,11,0.18); color: #fbbf24; border: 1px solid rgba(245,158,11,0.35); }
+.priority-faible  { background: rgba(16,185,129,0.18); color: #34d399; border: 1px solid rgba(16,185,129,0.35); }
+
+/* ── Sous-tâches inline cliquables ──────────────────────────────── */
+.checklist-inline-section { margin: 6px 0; }
+
+.checklist-items-inline {
+  margin-top: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.checklist-item-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: background var(--transition-fast);
+}
+.checklist-item-inline:hover { background: var(--color-bg-input); }
+
+.checklist-inline-cb {
+  font-size: 0.9rem;
+  color: var(--color-accent-light);
+  flex-shrink: 0;
+  line-height: 1;
+}
+.checklist-inline-cb.checked { color: var(--color-success); }
+
+.checklist-inline-text {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  line-height: 1.3;
+}
+.checklist-inline-text.done {
+  text-decoration: line-through;
+  color: var(--color-text-muted);
+}
+
+.checklist-more {
+  font-size: 0.68rem;
+  color: var(--color-text-muted);
+  font-style: italic;
+  padding: 0 4px;
+}
+
+/* ── Drag colonnes ──────────────────────────────────────────────── */
+.column-drag-handle {
+  font-size: 1rem;
+  color: var(--color-text-muted);
+  cursor: grab;
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+}
+.kanban-column:hover .column-drag-handle { opacity: 1; }
 </style>
 
 

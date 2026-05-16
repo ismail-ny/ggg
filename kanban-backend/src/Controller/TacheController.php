@@ -59,6 +59,7 @@ class TacheController extends AbstractController
             'date_limite'   => $t->getDateLimite() ? $t->getDateLimite()->format('Y-m-d H:i:s') : null,
             'note_avancement'=> $t->getNoteAvancement(),
             'sous_taches'   => $t->getSousTaches(),
+            'priorite'      => $t->getPriorite(),
             'assignee'      => $t->getAssignee() ? [
                 'id'  => $t->getAssignee()->getId(),
                 'nom' => $t->getAssignee()->getNom(),
@@ -177,6 +178,7 @@ class TacheController extends AbstractController
         }
         $tache->setNoteAvancement($data['note_avancement'] ?? null);
         $tache->setSousTaches($data['sous_taches'] ?? []);
+        $tache->setPriorite($data['priorite'] ?? null);
         $tache->setPosition($maxPosition + 1);
         $tache->setStatut($statut);
 
@@ -211,6 +213,7 @@ class TacheController extends AbstractController
             'date_limite'=> $tache->getDateLimite() ? $tache->getDateLimite()->format('Y-m-d H:i:s') : null,
             'note_avancement'=> $tache->getNoteAvancement(),
             'sous_taches'=> $tache->getSousTaches(),
+            'priorite'   => $tache->getPriorite(),
             'assignee'   => $tache->getAssignee() ? [
                 'id'  => $tache->getAssignee()->getId(),
                 'nom' => $tache->getAssignee()->getNom(),
@@ -235,6 +238,7 @@ class TacheController extends AbstractController
             'date_limite'   => $tache->getDateLimite() ? $tache->getDateLimite()->format('Y-m-d H:i:s') : null,
             'note_avancement'=> $tache->getNoteAvancement(),
             'sous_taches'   => $tache->getSousTaches(),
+            'priorite'      => $tache->getPriorite(),
             'date_creation' => $tache->getDateCreation()->format('Y-m-d H:i:s'),
             'assignee'      => $tache->getAssignee() ? [
                 'id'  => $tache->getAssignee()->getId(),
@@ -327,6 +331,10 @@ class TacheController extends AbstractController
 
         if (array_key_exists('sous_taches', $data)) {
             $tache->setSousTaches($data['sous_taches']);
+        }
+
+        if (array_key_exists('priorite', $data)) {
+            $tache->setPriorite($data['priorite']);
         }
 
         // Mise à jour de l'assigné

@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\Utilisateur;
+use App\Repository\TacheRepository;
 use App\Repository\UtilisateurRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -152,5 +153,126 @@ class AuthController extends AbstractController
         ], $utilisateurs);
 
         return $this->json($data);
+    }
+
+    /**
+     * POST /api/utilisateurs
+     * Crée un nouveau membre (admin uniquement).
+     */
+    #[Route('/utilisateurs', name: 'create_utilisateur', methods: ['POST'])]
+    public function createUtilisateur(
+        Request $request,
+        UserPasswordHasherInterface $passwordHasher,
+        EntityManagerInterface $em,
+        UtilisateurRepository $utilisateurRepo
+    ): JsonResponse {
+        $this->denyAccessUnlessGranted('ROLE_ADMIN');
+
+        $data = json_decode($request->getContent(), true);
+
+        if (empty($data['nom']) || empty($data['email']) || empty($data['mot_de_passe'])) {
+            return $this->json(
+                ['error' => 'Les champs nom, email et mot_de_passe sont obligatoires.'],
+                Response::HTTP_BAD_REQUEST
+            );
+        }
+
+        if ($utilisateurRepo->findByEmail($data['email'])) {
+            return $this->json(
+                ['error' => 'Cet email est déjà utilisé.'],
+                Response::HTTP_CONFLICT
+            );
+        }
+
+        $utilisateur = new Utilisateur();
+        $utilisateur->setNom($data['nom']);
+        $utilisateur->setEmail($data['email']);
+        $utilisateur->setRoles(['ROLE_USER']);
+        $utilisateur->setMotDePasse($passwordHasher->hashPassword($utilisateur, $data['mot_de_passe']));
+
+        $em->persist($utilisateur);
+        $em->flush();
+
+        return $this->json([
+            'id'    => $utilisateur->getId(),
+            'nom'   => $utilisateur->getNom(),
+            'email' => $utilisateur->getEmail(),
+            'roles' => $utilisateur->getRoles(),
+        ], Response::HTTP_CREATED);
+    }
+
+    /**
+     * PUT /api/utilisateurs/{id}
+     * Modifie un membre (admin uniquement).
+     * Le mot de passe n'est changé que si fourni et non vide.
+     */
+    #[Route('/utilisateurs/{id}', name: 'update_utilisateur', methods: ['PUT'])]
+    public function updateUtilisateur(
+        Utilisateur $utilisateur,
+        Request $request,
+        UserPasswordHasherInterface $passwordHasher,
+        EntityManagerInterface $em,
+        UtilisateurRepository $utilisateurRepo
+    ): JsonResponse {
+        $this->denyAccessUnlessGranted('ROLE_ADMIN');
+
+        if (in_array('ROLE_ADMIN', $utilisateur->getRoles())) {
+            return $this->json(
+                ['error' => 'Impossible de modifier un administrateur.'],
+                Response::HTTP_FORBIDDEN
+            );
+        }
+
+        $data = json_decode($request->getContent(), true);
+
+        if (!empty($data['nom'])) {
+            $utilisateur->setNom($data['nom']);
+        }
+
+        if (!empty($data['email']) && $data['email'] !== $utilisateur->getEmail()) {
+            $existing = $utilisateurRepo->findByEmail($data['email']);
+            if ($existing && $existing->getId() !== $utilisateur->getId()) {
+                return $this->json(['error' => 'Cet email est déjà utilisé.'], Response::HTTP_CONFLICT);
+            }
+            $utilisateur->setEmail($data['email']);
+        }
+
+        if (!empty($data['mot_de_passe'])) {
+            $utilisateur->setMotDePasse($passwordHasher->hashPassword($utilisateur, $data['mot_de_passe']));
+        }
+
+        $em->flush();
+
+        return $this->json([
+            'id'    => $utilisateur->getId(),
+            'nom'   => $utilisateur->getNom(),
+            'email' => $utilisateur->getEmail(),
+            'roles' => $utilisateur->getRoles(),
+        ]);
+    }
+
+    /**
+     * DELETE /api/utilisateurs/{id}
+     * Supprime un membre (non-admin uniquement).
+     * Réservé à l'admin.
+     */
+    #[Route('/utilisateurs/{id}', name: 'delete_utilisateur', methods: ['DELETE'])]
+    public function deleteUtilisateur(
+        Utilisateur $utilisateur,
+        EntityManagerInterface $em
+    ): JsonResponse {
+        $this->denyAccessUnlessGranted('ROLE_ADMIN');
+
+        if (in_array('ROLE_ADMIN', $utilisateur->getRoles())) {
+            return $this->json(
+                ['error' => 'Impossible de supprimer un administrateur.'],
+                Response::HTTP_FORBIDDEN
+            );
+        }
+
+        $em->remove($utilisateur);
+        $em->flush();
+
+        return $this->json(['message' => 'Membre supprimé avec succès.']);
     }
 }

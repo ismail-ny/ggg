@@ -359,6 +359,9 @@
             <h1>👥 Membres de l'équipe</h1>
             <p>{{ members.length }} membre{{ members.length !== 1 ? 's' : '' }} inscrits</p>
           </div>
+          <button @click="openCreateMemberModal" class="btn btn-primary">
+            ＋ Ajouter un membre
+          </button>
         </div>
 
         <!-- Chargement membres -->
@@ -398,8 +401,21 @@
                 </span>
               </div>
             </div>
-            <!-- Indicateur ID -->
-            <div class="member-id">#{{ member.id }}</div>
+            <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px;">
+              <div class="member-id">#{{ member.id }}</div>
+              <div v-if="!member.roles.includes('ROLE_ADMIN')" style="display:flex; gap:4px;">
+                <button
+                  @click="openEditMemberModal(member)"
+                  class="btn-icon"
+                  title="Modifier ce membre"
+                >✏️</button>
+                <button
+                  @click="confirmDeleteMember(member)"
+                  class="btn-icon btn-icon-danger"
+                  title="Supprimer ce membre"
+                >🗑️</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -487,6 +503,89 @@
       </div>
     </div>
 
+    <!-- ── Modal : Créer un membre ───────────────────────────────── -->
+    <div v-if="showCreateMemberModal" class="modal-overlay" @click.self="showCreateMemberModal = false">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title">＋ Ajouter un membre</h2>
+          <button class="modal-close" @click="showCreateMemberModal = false">×</button>
+        </div>
+        <form @submit.prevent="createMember" class="modal-form">
+          <div class="form-group">
+            <label class="form-label">Nom complet *</label>
+            <input v-model="newMember.nom" type="text" class="form-input" placeholder="Ex : Alice Dupont" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Email *</label>
+            <input v-model="newMember.email" type="email" class="form-input" placeholder="alice@example.com" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Mot de passe *</label>
+            <input v-model="newMember.mot_de_passe" type="password" class="form-input" placeholder="Minimum 6 caractères" required minlength="6" />
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" @click="showCreateMemberModal = false">Annuler</button>
+            <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
+              <span v-if="isSubmitting" class="loading-spinner"></span>
+              <span v-else>Créer le membre</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ── Modal : Modifier un membre ─────────────────────────────── -->
+    <div v-if="showEditMemberModal" class="modal-overlay" @click.self="showEditMemberModal = false">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title">✏️ Modifier le membre</h2>
+          <button class="modal-close" @click="showEditMemberModal = false">×</button>
+        </div>
+        <form @submit.prevent="updateMember" class="modal-form">
+          <div class="form-group">
+            <label class="form-label">Nom complet *</label>
+            <input v-model="editMember.nom" type="text" class="form-input" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Email *</label>
+            <input v-model="editMember.email" type="email" class="form-input" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Nouveau mot de passe</label>
+            <input v-model="editMember.mot_de_passe" type="password" class="form-input" placeholder="Laisser vide pour ne pas changer" />
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" @click="showEditMemberModal = false">Annuler</button>
+            <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
+              <span v-if="isSubmitting" class="loading-spinner"></span>
+              <span v-else>Sauvegarder</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ── Modal : Confirmation suppression membre ───────────────── -->
+    <div v-if="showDeleteMemberConfirm" class="modal-overlay" @click.self="showDeleteMemberConfirm = false">
+      <div class="modal-content" style="max-width:380px">
+        <div class="modal-header">
+          <h2 class="modal-title">🗑️ Supprimer ce membre ?</h2>
+          <button class="modal-close" @click="showDeleteMemberConfirm = false">×</button>
+        </div>
+        <p style="margin-bottom:var(--spacing-lg)">
+          Le compte de <strong>"{{ memberToDelete?.nom }}"</strong> sera définitivement supprimé.
+          Ses tâches assignées seront désassignées.
+        </p>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" @click="showDeleteMemberConfirm = false">Annuler</button>
+          <button class="btn btn-danger" @click="deleteMember" :disabled="isSubmitting">
+            <span v-if="isSubmitting" class="loading-spinner"></span>
+            <span v-else>Oui, supprimer</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- ── Modal : Confirmation suppression ─────────────────────── -->
     <div v-if="showDeleteConfirm" class="modal-overlay" @click.self="showDeleteConfirm = false">
       <div class="modal-content" style="max-width:380px">
@@ -531,11 +630,16 @@ const isLoading         = ref(true)
 const isLoadingMembers  = ref(false)
 const isLoadingTasks    = ref(false)
 const isSubmitting      = ref(false)
-const showCreateModal   = ref(false)
-const showEditModal     = ref(false)
-const showAvancementModal = ref(false)
-const showDeleteConfirm = ref(false)
-const projectToDelete   = ref(null)
+const showCreateModal        = ref(false)
+const showEditModal          = ref(false)
+const showAvancementModal    = ref(false)
+const showDeleteConfirm      = ref(false)
+const showDeleteMemberConfirm = ref(false)
+const showCreateMemberModal   = ref(false)
+const showEditMemberModal     = ref(false)
+const projectToDelete        = ref(null)
+const memberToDelete         = ref(null)
+const memberToEdit           = ref(null)
 const activeTab         = ref('projects') // Projets visible pour tous
 const searchQuery       = ref('')
 
@@ -567,6 +671,8 @@ if (savedTheme) {
 const newProject  = reactive({ titre: '', description: '' })
 const editProject = reactive({ id: null, titre: '', description: '' })
 const editAvancement = reactive({ id: null, texte: '' })
+const newMember  = reactive({ nom: '', email: '', mot_de_passe: '' })
+const editMember = reactive({ id: null, nom: '', email: '', mot_de_passe: '' })
 
 // ── État Filtres (Data Table all_tasks) ─────────────────────────────────────
 const filterProject = ref('')
@@ -827,6 +933,84 @@ async function deleteProject() {
     showToastMsg(`🗑️ Projet "${nom}" supprimé.`)
   } catch (error) {
     showToastMsg('❌ Erreur : ' + (error.response?.data?.error || error.message), 'error')
+  } finally {
+    isSubmitting.value = false
+  }
+}
+
+/** Affiche la confirmation de suppression d'un membre */
+function confirmDeleteMember(member) {
+  memberToDelete.value          = member
+  showDeleteMemberConfirm.value = true
+}
+
+/** Supprime un membre via DELETE /api/utilisateurs/{id} */
+async function deleteMember() {
+  isSubmitting.value = true
+  const nom = memberToDelete.value?.nom
+  try {
+    await api.delete(`/utilisateurs/${memberToDelete.value.id}`)
+    members.value = members.value.filter(m => m.id !== memberToDelete.value.id)
+    showDeleteMemberConfirm.value = false
+    memberToDelete.value          = null
+    showToastMsg(`🗑️ Membre "${nom}" supprimé.`)
+  } catch (error) {
+    showToastMsg('❌ ' + (error.response?.data?.error || 'Erreur lors de la suppression'), 'error')
+  } finally {
+    isSubmitting.value = false
+  }
+}
+
+/** Ouvre le modal de création de membre */
+function openCreateMemberModal() {
+  newMember.nom = ''
+  newMember.email = ''
+  newMember.mot_de_passe = ''
+  showCreateMemberModal.value = true
+}
+
+/** Crée un membre via POST /api/utilisateurs */
+async function createMember() {
+  isSubmitting.value = true
+  try {
+    const res = await api.post('/utilisateurs', {
+      nom:          newMember.nom,
+      email:        newMember.email,
+      mot_de_passe: newMember.mot_de_passe,
+    })
+    members.value.push(res.data)
+    showCreateMemberModal.value = false
+    showToastMsg(`✅ Membre "${newMember.nom}" créé avec succès !`)
+  } catch (error) {
+    showToastMsg('❌ ' + (error.response?.data?.error || 'Erreur lors de la création'), 'error')
+  } finally {
+    isSubmitting.value = false
+  }
+}
+
+/** Ouvre le modal d'édition avec les données du membre */
+function openEditMemberModal(member) {
+  memberToEdit.value     = member
+  editMember.id          = member.id
+  editMember.nom         = member.nom
+  editMember.email       = member.email
+  editMember.mot_de_passe = ''
+  showEditMemberModal.value = true
+}
+
+/** Met à jour un membre via PUT /api/utilisateurs/{id} */
+async function updateMember() {
+  isSubmitting.value = true
+  try {
+    const payload = { nom: editMember.nom, email: editMember.email }
+    if (editMember.mot_de_passe) payload.mot_de_passe = editMember.mot_de_passe
+    const res = await api.put(`/utilisateurs/${editMember.id}`, payload)
+    const idx = members.value.findIndex(m => m.id === editMember.id)
+    if (idx !== -1) members.value[idx] = res.data
+    showEditMemberModal.value = false
+    showToastMsg(`✅ Membre "${editMember.nom}" mis à jour !`)
+  } catch (error) {
+    showToastMsg('❌ ' + (error.response?.data?.error || 'Erreur lors de la mise à jour'), 'error')
   } finally {
     isSubmitting.value = false
   }

@@ -1,13 +1,18 @@
 doctrine:
     dbal:
-        # Utilise un driver personnalisé qui force le bon format DSN pour SQL Server Express
-        # Ce driver construit : sqlsrv:Server=localhost\SQLEXPRESS;Database=kanban_db;TrustServerCertificate=1
-        driver_class: App\DBAL\SQLServerExpressDriver
-        host: "."
-        instancename: SQLEXPRESS
+        driver: pdo_mysql
+        host: 127.0.0.1
+        port: 3306
         dbname: kanban_db
-        charset: UTF-8
-        MultipleActiveResultSets: true
+        user: root
+        password: ''
+        charset: utf8mb4
+        server_version: '8.0'
+        default_table_options:
+            charset: utf8mb4
+            collate: utf8mb4_unicode_ci
+            engine: InnoDB
+            row_format: DYNAMIC
         profiling_collect_backtrace: '%kernel.debug%'
 
     orm:

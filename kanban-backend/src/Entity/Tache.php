@@ -68,6 +68,9 @@ class Tache
     #[ORM\Column(type: 'text', nullable: true)]
     private ?string $note_avancement = null;
 
+    #[ORM\Column(type: 'string', length: 10, nullable: true)]
+    private ?string $priorite = null;
+
     public function __construct()
     {
         $this->date_creation = new \DateTime(); // Timestamp automatique à la création
@@ -184,6 +187,17 @@ class Tache
     public function setNoteAvancement(?string $note_avancement): self
     {
         $this->note_avancement = $note_avancement;
+        return $this;
+    }
+
+    public function getPriorite(): ?string
+    {
+        return $this->priorite;
+    }
+
+    public function setPriorite(?string $priorite): self
+    {
+        $this->priorite = $priorite;
         return $this;
     }
 }

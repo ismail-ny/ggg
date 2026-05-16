@@ -1,0 +1,1 @@
+ALTER TABLE tache ADD priorite NVARCHAR(10) NULL;
